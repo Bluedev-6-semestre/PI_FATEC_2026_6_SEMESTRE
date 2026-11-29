@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../main.dart';
+import '../notification_service.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'home_screen.dart';
@@ -24,6 +25,23 @@ class _MainShellState extends State<MainShell> {
   int _tab = 0;
 
   Session get _session => widget.session;
+
+  NotificationService? _notifications;
+
+  @override
+  void initState() {
+    super.initState();
+    // Só o administrador é avisado, como no sino da tela Início.
+    if (_session.isAdmin) {
+      _notifications = NotificationService(_session)..start();
+    }
+  }
+
+  @override
+  void dispose() {
+    _notifications?.stop();
+    super.dispose();
+  }
 
   Future<void> _newOccurrence() async {
     final saved = await Navigator.of(context).push<bool>(MaterialPageRoute(

@@ -6,8 +6,10 @@ import com.bluedev.occurrence_service.dto.AtualizarOcorrenciaRequestDto;
 import com.bluedev.occurrence_service.dto.CriarOcorrenciaRequestDto;
 import com.bluedev.occurrence_service.dto.OcorrenciaResponseDto;
 import com.bluedev.occurrence_service.entity.Ocorrencia;
+import com.bluedev.occurrence_service.messaging.OcorrenciaRegistradaEvent;
 import com.bluedev.occurrence_service.repository.OcorrenciaRepository;
 import feign.FeignException;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,14 +28,17 @@ public class OcorrenciaService {
     private final OcorrenciaRepository ocorrenciaRepository;
     private final MaquinaClient maquinaClient;
     private final ImagemStorageService imagemStorage;
+    private final ApplicationEventPublisher eventos;
 
     public OcorrenciaService(
             OcorrenciaRepository ocorrenciaRepository,
             MaquinaClient maquinaClient,
-            ImagemStorageService imagemStorage) {
+            ImagemStorageService imagemStorage,
+            ApplicationEventPublisher eventos) {
         this.ocorrenciaRepository = ocorrenciaRepository;
         this.maquinaClient = maquinaClient;
         this.imagemStorage = imagemStorage;
+        this.eventos = eventos;
     }
 
     public List<OcorrenciaResponseDto> listarTodas() {
@@ -62,6 +67,14 @@ public class OcorrenciaService {
         ocorrencia.setImagem(request.imagem());
 
         Ocorrencia salva = ocorrenciaRepository.save(ocorrencia);
+
+        eventos.publishEvent(new OcorrenciaRegistradaEvent(
+                salva.getId(),
+                salva.getUsuarioId(),
+                salva.getMaquinaId(),
+                salva.getTitulo(),
+                salva.getTipo(),
+                salva.getStatus()));
 
         return converterParaResponse(salva);
     }

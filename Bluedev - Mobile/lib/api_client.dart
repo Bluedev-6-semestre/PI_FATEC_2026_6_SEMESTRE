@@ -326,5 +326,40 @@ class ApiClient {
     return uri != null && uri.hasScheme ? path : null;
   }
 
+  /// Escuta o notification-service (SSE) e emite cada ocorrência registrada.
+  /// O stream termina se a conexão cair; quem escuta decide reconectar.
+  /// Usa um HttpClient próprio, para ser encerrado sem afetar o resto.
+  Stream<Map<String, dynamic>> ocorrenciasRegistradas(HttpClient client) async* {
+    final request = await client.getUrl(_uri('notificacoes/stream'));
+    request.headers.set(HttpHeaders.acceptHeader, 'text/event-stream');
+    final response = await request.close();
+    if (response.statusCode != 200) {
+      throw ApiException('Notificações indisponíveis.',
+          status: response.statusCode);
+    }
+    var event = '';
+    final data = StringBuffer();
+    // O servidor manda um "ping" a cada 20 s; silêncio longo = conexão morta.
+    final lines = response
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())
+        .timeout(const Duration(seconds: 60));
+    await for (final line in lines) {
+      if (line.startsWith('event:')) {
+        event = line.substring(6).trim();
+      } else if (line.startsWith('data:')) {
+        data.write(line.substring(5).trim());
+      } else if (line.isEmpty) {
+        // Linha em branco encerra um evento.
+        if (event == 'ocorrencia-registrada' && data.isNotEmpty) {
+          final decoded = jsonDecode(data.toString());
+          if (decoded is Map<String, dynamic>) yield decoded;
+        }
+        event = '';
+        data.clear();
+      }
+    }
+  }
+
   void close() => _http.close(force: true);
 }
