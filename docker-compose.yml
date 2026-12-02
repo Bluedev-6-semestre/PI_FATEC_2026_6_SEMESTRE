@@ -18,6 +18,26 @@ services:
       retries: 10
       start_period: 20s
 
+  rabbitmq:
+    image: rabbitmq:4-management
+    container_name: bluedev-rabbitmq
+    hostname: bluedev-rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: bluedev
+      RABBITMQ_DEFAULT_PASS: bluedev_pass
+    ports:
+      # Painel de administração, só no próprio computador: http://localhost:15672
+      - "127.0.0.1:15672:15672"
+    volumes:
+      - bluedev-rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: [ "CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity" ]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 20s
+
   machine-service:
     build:
       context: ./microservicos/machine-service
@@ -41,11 +61,32 @@ services:
       DB_USERNAME: occurrence_user
       DB_PASSWORD: occurrence_pass
       MACHINE_SERVICE_URL: http://machine-service:8081
+      IMAGENS_DIR: /app/uploads/ocorrencias
+      RABBITMQ_HOST: rabbitmq
+    volumes:
+      # Fotos das ocorrências: sem volume elas somem quando o contêiner é recriado.
+      - bluedev-occurrence-uploads:/app/uploads
     depends_on:
       mariadb:
         condition: service_healthy
       machine-service:
         condition: service_started
+      rabbitmq:
+        condition: service_healthy
+      # Garante que a fila exista antes das primeiras ocorrências
+      notification-service:
+        condition: service_started
+
+  notification-service:
+    build:
+      context: ./microservicos/notification-service
+    container_name: bluedev-notification-service
+    restart: unless-stopped
+    environment:
+      RABBITMQ_HOST: rabbitmq
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
 
   user-service:
     build:
@@ -73,10 +114,14 @@ services:
       USER_SERVICE_URL: http://user-service:8083
       MACHINE_SERVICE_URL: http://machine-service:8081
       OCCURRENCE_SERVICE_URL: http://occurrence-service:8082
+      NOTIFICATION_SERVICE_URL: http://notification-service:8084
     depends_on:
+      - notification-service
       - machine-service
       - occurrence-service
       - user-service
 
 volumes:
   bluedev-db-data:
+  bluedev-occurrence-uploads:
+  bluedev-rabbitmq-data:

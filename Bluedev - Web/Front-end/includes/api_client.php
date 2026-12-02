@@ -114,6 +114,50 @@ function api_request(string $method, string $path, ?array $payload = null)
     return $decoded;
 }
 
+
+/** Envia arquivo multipart para um endpoint do Gateway. */
+function api_upload_file(string $path, string $fieldName, string $filePath, string $fileName, string $mimeType)
+{
+    $url = api_base_url() . '/' . ltrim($path, '/');
+    if (!is_file($filePath) || !is_readable($filePath)) {
+        throw new ApiException('O arquivo enviado não está disponível para leitura.');
+    }
+    if (!function_exists('curl_init')) {
+        throw new ApiException('O envio de imagens requer a extensão cURL habilitada no PHP.');
+    }
+    $curl = curl_init($url);
+    $file = new CURLFile($filePath, $mimeType, $fileName);
+    curl_setopt_array($curl, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => [$fieldName => $file],
+        CURLOPT_HTTPHEADER => ['Accept: application/json'],
+        CURLOPT_CONNECTTIMEOUT => 3,
+        CURLOPT_TIMEOUT => 30,
+    ]);
+    $rawResponse = curl_exec($curl);
+    $transportError = curl_error($curl);
+    $status = (int) curl_getinfo($curl, CURLINFO_HTTP_CODE);
+    curl_close($curl);
+    if ($rawResponse === false) {
+        error_log('[BlueDev API] Upload falhou: ' . $transportError . ' | URL: ' . $url);
+        throw new ApiException('Não foi possível enviar a imagem. Verifique se o API Gateway está ativo.');
+    }
+    $decoded = $rawResponse !== '' ? json_decode($rawResponse, true) : null;
+    if ($status < 200 || $status >= 300) {
+        $detail = is_array($decoded) ? ($decoded['detail'] ?? $decoded['message'] ?? $decoded['error'] ?? '') : '';
+        error_log('[BlueDev API] Upload HTTP ' . $status . ' | ' . $url . ' | ' . $rawResponse);
+        throw new ApiException(is_string($detail) && $detail !== '' ? $detail : 'Falha ao enviar imagem.', $status, $decoded);
+    }
+    return $decoded;
+}
+
+/** URL da imagem servida pelo Gateway, sem armazenar arquivos localmente. */
+function api_ocorrencia_image_url(int $id): string
+{
+    return api_base_url() . '/api/ocorrencias/' . $id . '/imagem';
+}
+
 function api_user_message(Throwable $exception): string
 {
     if (!$exception instanceof ApiException) {
@@ -127,6 +171,10 @@ function api_user_message(Throwable $exception): string
             return 'Os dados informados são inválidos. Verifique os campos e tente novamente.';
         case 401:
             return 'Usuário ou senha inválidos.';
+        case 413:
+            return 'A imagem deve ter no máximo 5 MB.';
+        case 415:
+            return 'Envie uma imagem JPEG, PNG ou WebP.';
         case 403:
             return 'Você não tem permissão para realizar esta operação.';
         case 404:
