@@ -94,12 +94,7 @@ try {
                     <?php foreach ($ocorrencias as $oc): ?>
 
                         <?php
-                            $imagemCaminho = '';
-                            if (!empty($oc['imagem'])) {
-                                $imagemCaminho = str_starts_with($oc['imagem'], 'uploads/')
-                                    ? $oc['imagem']
-                                    : 'uploads/' . ltrim($oc['imagem'], '/');
-                            }
+                            $imagemCaminho = !empty($oc['imagem']) ? api_ocorrencia_image_url((int) $oc['id']) : '';
                         ?>
 
                         <div class="ocorrencia-card">

@@ -29,27 +29,20 @@ try {
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $imagem = (string) ($dados['imagem'] ?? '');
-    if (isset($_FILES['imagem']) && $_FILES['imagem']['error'] !== UPLOAD_ERR_NO_FILE) {
-        if ($_FILES['imagem']['error'] !== UPLOAD_ERR_OK || $_FILES['imagem']['size'] > 5 * 1024 * 1024) {
-            $erro = 'Não foi possível enviar a imagem. O limite é de 5 MB.';
-        } elseif (@getimagesize($_FILES['imagem']['tmp_name']) === false) {
+    $removerImagem = isset($_POST['remover_imagem']) && $_POST['remover_imagem'] === '1';
+    $arquivoImagem = $_FILES['imagem'] ?? null;
+    $temUpload = $arquivoImagem && $arquivoImagem['error'] !== UPLOAD_ERR_NO_FILE;
+
+    if ($temUpload) {
+        if ($arquivoImagem['error'] !== UPLOAD_ERR_OK) {
+            $erro = $arquivoImagem['error'] === UPLOAD_ERR_INI_SIZE || $arquivoImagem['error'] === UPLOAD_ERR_FORM_SIZE
+                ? 'A imagem deve ter no máximo 5 MB.' : 'Falha ao receber o arquivo enviado.';
+        } elseif ($arquivoImagem['size'] > 5 * 1024 * 1024) {
+            $erro = 'A imagem deve ter no máximo 5 MB.';
+        } elseif (($info = @getimagesize($arquivoImagem['tmp_name'])) === false) {
             $erro = 'O arquivo enviado não é uma imagem válida.';
-        } else {
-            $extensao = strtolower(pathinfo($_FILES['imagem']['name'], PATHINFO_EXTENSION));
-            $permitidas = ['jpg', 'jpeg', 'png', 'gif', 'webp'];
-            if (!in_array($extensao, $permitidas, true)) {
-                $erro = 'Formato de imagem não permitido.';
-            } else {
-                $nomeArquivo = bin2hex(random_bytes(12)) . '.' . $extensao;
-                $diretorioUploads = __DIR__ . '/uploads/';
-                if (!is_dir($diretorioUploads)) mkdir($diretorioUploads, 0755, true);
-                if (move_uploaded_file($_FILES['imagem']['tmp_name'], $diretorioUploads . $nomeArquivo)) {
-                    $imagem = 'uploads/' . $nomeArquivo;
-                } else {
-                    $erro = 'Não foi possível salvar a imagem enviada.';
-                }
-            }
+        } elseif (!in_array($info['mime'] ?? '', ['image/jpeg', 'image/png', 'image/webp'], true)) {
+            $erro = 'Envie uma imagem JPEG, PNG ou WebP.';
         }
     }
 
@@ -60,15 +53,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'tipo' => trim($_POST['tipo'] ?? ''),
         'status' => trim($_POST['status'] ?? ''),
         'descricao' => trim($_POST['descricao'] ?? ''),
-        'imagem' => $imagem !== '' ? $imagem : null,
+        // O endpoint de imagem é separado; o campo legado fica null.
+        'imagem' => null,
     ];
 
     if ($erro === null) {
         try {
-            if ($id) api_request('PUT', '/api/ocorrencias/' . $id, $payload);
-            else {
+            if ($id) {
+                api_request('PUT', '/api/ocorrencias/' . $id, $payload);
+                $ocorrenciaId = $id;
+            } else {
                 $payload['usuarioId'] = $usuario_id;
-                api_request('POST', '/api/ocorrencias', $payload);
+                $salva = api_request('POST', '/api/ocorrencias', $payload);
+                $ocorrenciaId = (int) ($salva['id'] ?? 0);
+                if ($ocorrenciaId <= 0) throw new ApiException('A API não retornou o ID da ocorrência criada.');
+            }
+
+            if ($removerImagem && $id && !empty($dados['imagem'])) {
+                api_request('DELETE', '/api/ocorrencias/' . $ocorrenciaId . '/imagem');
+            }
+            if ($temUpload) {
+                $mime = $info['mime'];
+                $nome = basename($arquivoImagem['name']);
+                api_upload_file('/api/ocorrencias/' . $ocorrenciaId . '/imagem', 'arquivo', $arquivoImagem['tmp_name'], $nome, $mime);
             }
             header('Location: ocorrencias.php');
             exit();
@@ -78,6 +85,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     $dados = array_merge($dados, $payload);
 }
+
 ?>
 
 <!DOCTYPE html>
@@ -153,11 +161,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 <label for="imagem">Imagem (opcional)</label>
                 <input type="file" id="imagem" name="imagem" accept="image/*">
 
-                <?php if (!empty($dados['imagem'])): ?>
+                <?php if ($id && !empty($dados['imagem'])): ?>
                     <div class="imagem-preview">
                         <p>Imagem atual:</p>
-                        <img src="<?= htmlspecialchars($dados['imagem']) ?>" alt="Imagem da ocorrência" style="max-width:200px; border-radius:8px;">
+                        <img src="<?= htmlspecialchars(api_ocorrencia_image_url((int)$id)) ?>" alt="Imagem da ocorrência" style="max-width:200px; border-radius:8px;">
                     </div>
+                    <label><input type="checkbox" name="remover_imagem" value="1"> Remover imagem atual (caso não envie outra)</label>
                 <?php endif; ?>
 
                 <button type="submit"><?= $modo === 'editar' ? 'SALVAR ALTERAÇÕES' : 'ADICIONAR' ?></button>

@@ -35,3 +35,15 @@ out/
 
 ### VS Code ###
 .vscode/
+
+# Flutter
+**/.dart_tool/
+**/build/
+
+# IDE
+.idea/
+.vscode/
+
+# Sistema operacional
+.DS_Store
+Thumbs.db
