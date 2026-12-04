@@ -1,99 +1,90 @@
 # BlueDev – Sistema de Gestão de Ocorrências
+**Projeto Integrador (PI) – Fatec | 6º Semestre – 2026**
 
-Projeto Integrador (PI) – Fatec | 6º Semestre – 2026
+---
 
 ## Sobre o Projeto
 
 O **BlueDev** é um sistema voltado à gestão de ocorrências e alertas corretivos e preventivos em empresas. Seu objetivo é facilitar a comunicação de problemas internos, organizar o acompanhamento das ocorrências e melhorar a rastreabilidade das ações realizadas.
 
-A solução conta com aplicações Web e Mobile e está passando por uma evolução arquitetural, com a implementação de uma API baseada em microserviços utilizando Java e Spring Boot.
+A solução conta com aplicações **Web** e **Mobile** e adota uma arquitetura baseada em **microserviços** desenvolvidos em Java com Spring Boot, utilizando **RabbitMQ** para mensageria assíncrona e notificações em tempo real.
+
+---
 
 ## Funcionalidades
 
-- Registro de ocorrências pelos funcionários.
-- Consulta e acompanhamento de ocorrências.
-- Visualização detalhada das ocorrências.
-- Administração de ocorrências por gestores.
-- Cadastro, edição e exclusão de informações.
-- Diferenciação de acesso entre usuários e administradores.
-- Gerenciamento de máquinas.
-- Autenticação de usuários.
+- **Registro de Ocorrências:** Cadastro por funcionários via Web ou Mobile.
+- **Consulta e Acompanhamento:** Monitoramento de status (pendente, em andamento, resolvida).
+- **Gestão de Notificações em Tempo Real:** Alertas nativos no Android (SSE) para usuários administradores quando novas ocorrências são registradas.
+- **Administração Centralizada:** Controle por gestores através do Backoffice Web.
+- **Gerenciamento de Usuários e Máquinas:** Cadastro, edição e gerenciamento de perfis e equipamentos.
+- **Diferenciação de Acesso:** Controle baseado em papéis (Usuário vs. Administrador).
 
-## Arquitetura
+---
 
-O backend está organizado em uma arquitetura de microserviços, centralizando o acesso por meio de um API Gateway.
+##  Arquitetura
 
-Cada serviço possui responsabilidades específicas:
+O backend é estruturado em microserviços desacoplados, com cada serviço possuindo seu **banco de dados próprio** para garantir autonomia e escalabilidade. O acesso externo é centralizado por um **API Gateway**.
 
-| Serviço | Responsabilidade | Porta |
-|---|---|---|
-| API Gateway | Receber e encaminhar as requisições aos microserviços | 8080 |
-| User Service | Gerenciamento e autenticação de usuários | 8083 |
-| Machine Service | Gerenciamento de máquinas | 8081 |
-| Occurrence Service | Gerenciamento de ocorrências | 8082 |
-| MariaDB | Armazenamento dos dados | 3306 (interno) |
+### Tabela de Serviços
 
-### Comunicação entre os serviços
+| Serviço | Responsabilidade | Porta Externa / Interna |
+| :--- | :--- | :--- |
+| **API Gateway** | Roteamento centralizado, autenticação e stream de SSE | `8080` |
+| **User Service** | Gerenciamento e autenticação de usuários | `8083` |
+| **Machine Service** | Gerenciamento de máquinas e equipamentos | `8081` |
+| **Occurrence Service**| Registro e acompanhamento de ocorrências | `8082` |
+| **Notification Service**| Consumo de eventos e envio de notificações em tempo real (SSE)| `8084` |
+| **RabbitMQ** | Broker para mensageria assíncrona de eventos | `5672` / `15672` (Painel Web) |
+| **MariaDB** | Instâncias de banco de dados por serviço | `3306` (interno) / `3307` (mapeamento local)|
 
-- O frontend realiza as requisições através do API Gateway.
-- O Gateway encaminha as requisições para o microserviço correspondente.
-- O Occurrence Service utiliza OpenFeign para consultar o Machine Service e validar referências de máquinas.
-- Os microserviços utilizam o MariaDB para persistência dos dados.
+---
 
-### Diagrama da arquitetura
+### Comunicação entre os Serviços
 
-```mermaid
-flowchart TD
-    Frontend["Aplicações Web / Mobile"]
-    Gateway["API Gateway - 8080"]
+1. **Fluxo Principal (HTTP/REST):**
+    - As aplicações **Web** e **Mobile** enviam requisições unicamente através do **API Gateway** (`http://localhost:8080`).
+    - O **Occurrence Service** faz chamadas síncronas ao **Machine Service** via **OpenFeign** para validação de máquinas.
 
-    User["User Service - 8083"]
-    Machine["Machine Service - 8081"]
-    Occurrence["Occurrence Service - 8082"]
+2. **Fluxo de Mensageria e Notificações (Assíncrono):**
+    - **Publicação:** Ao registrar uma ocorrência (`POST /api/ocorrencias`), após o *commit* no banco de dados, o `occurrence-service` publica um evento na Exchange `bluedev.ocorrencias` com a routing key `ocorrencia.registrada`.
+    - **Tolerância a Falhas:** Caso o RabbitMQ esteja fora do ar no momento, a ocorrência é gravada no banco normalmente e o erro é logado sem travar a aplicação.
+    - **Consumo:** O `notification-service` consome as mensagens da fila `notificacoes.ocorrencia-registrada`. Caso ocorra erro no processamento, a mensagem é movida para a fila Dead Letter Queue (`.dlq`).
+    - **Entrega ao Usuário:** O `notification-service` repassa o evento via **SSE** (`/api/notificacoes/stream`) através do Gateway até o dispositivo **Mobile** logado como **ADM**, gerando a notificação local no Android (o criador da ocorrência não recebe a notificação do próprio registro).
 
-    Database[("MariaDB")]
+---
 
-    Frontend --> Gateway
+## Diagrama da Arquitetura
 
-    Gateway --> User
-    Gateway --> Machine
-    Gateway --> Occurrence
+<!-- Coloque a imagem gerada do diagrama aqui (exemplo: ![Diagrama da Arquitetura](./docs/arquitetura.png)) -->
+![Diagrama da Arquitetura](docs/diagrama-arquitetura.png)
 
-    Occurrence -->|"OpenFeign"| Machine
+---
 
-    User --> Database
-    Machine --> Database
-    Occurrence --> Database
-```
+##  Tecnologias Utilizadas
 
-## Tecnologias Utilizadas
-
-### Backend
-
+### Backend & Mensageria
 - **Java 21** – Linguagem de programação.
-- **Spring Boot 4.1.2** – Desenvolvimento dos microserviços.
+- **Spring Boot 4.1.2** – Framework base dos microserviços.
 - **Spring Data JPA** – Persistência e acesso aos dados.
-- **Spring Cloud Gateway** – Roteamento centralizado das requisições.
-- **OpenFeign** – Comunicação HTTP entre microserviços.
-- **Flyway** – Controle de versão e execução das migrations do banco.
+- **Spring Cloud Gateway** – Roteamento centralizado.
+- **OpenFeign** – Comunicação síncrona declarativa entre microsserviços.
+- **RabbitMQ** – Broker de mensagens para eventos assíncronos.
+- **Flyway** – Controle de versão das migrations dos bancos de dados.
 - **Gradle** – Gerenciamento de dependências e build.
-- **Lombok** – Redução de código repetitivo.
+- **Lombok** – Redução de código boilerplate.
 
 ### Banco de Dados
-
-- **MariaDB 10.11** – Banco de dados relacional.
+- **MariaDB 10.11** – Banco de dados relacional (arquitetura *Database-per-Service*).
 
 ### Infraestrutura
+- **Docker & Docker Compose** – Conteinerização e orquestração dos serviços.
 
-- **Docker** – Conteinerização das aplicações.
-- **Docker Compose** – Orquestração dos containers.
+### Frontend & Mobile
+- **Flutter & Dart** – Aplicativo mobile multiplataforma (suporte a SSE e notificações nativas Android).
+- **PHP, JavaScript (ES6), HTML5, CSS3** – Implementação do Backoffice Web.
 
-### Frontend
-
-- **PHP** – Backend da implementação Web original.
-- **JavaScript (ES6)** – Funcionalidades dinâmicas.
-- **HTML5 e CSS3** – Estrutura e estilização.
-- **Flutter e Dart** – Desenvolvimento do aplicativo Mobile.
+---
 
 ## Estrutura do Projeto
 
@@ -104,16 +95,16 @@ PI_FATEC_2026_6_SEMESTRE/
 │   ├── api-gateway/
 │   │   ├── Dockerfile
 │   │   └── src/
-│   │
 │   ├── user-service/
 │   │   ├── Dockerfile
 │   │   └── src/
-│   │
 │   ├── machine-service/
 │   │   ├── Dockerfile
 │   │   └── src/
-│   │
-│   └── occurrence-service/
+│   ├── occurrence-service/
+│   │   ├── Dockerfile
+│   │   └── src/
+│   └── notification-service/
 │       ├── Dockerfile
 │       └── src/
 │
@@ -128,166 +119,115 @@ PI_FATEC_2026_6_SEMESTRE/
 └── README.md
 ```
 
-## Integração do sistema Web
-
-O frontend PHP consome os microserviços exclusivamente pelo API Gateway. A configuração da variável `API_BASE_URL`, os endpoints utilizados, o tratamento de imagens e as limitações conhecidas estão documentados em [`Bluedev - Web/Front-end/README.md`](Bluedev%20-%20Web/Front-end/README.md).
+---
 
 ## Instalação e Execução
 
 ### Pré-requisitos
+- **Git**
+- **Docker Desktop** (com Docker Compose ativado)
+- **Flutter SDK** (para execução da aplicação Mobile)
 
-Antes de iniciar o projeto, instale:
+---
 
-- [Git](https://git-scm.com/)
-- [Docker Desktop](https://www.docker.com/products/docker-desktop/)
-- Docker Compose (incluído no Docker Desktop).
-
-### 1. Clonar o repositório
-
+### 1. Clonar o Repositório
 ```bash
 git clone https://github.com/seu-usuario/PI_FATEC_2026_6_SEMESTRE.git
-```
-
-Entre na pasta do projeto:
-
-```bash
 cd PI_FATEC_2026_6_SEMESTRE
 ```
 
-### 2. Iniciar os microserviços
+---
 
-Certifique-se de que o Docker Desktop esteja em execução.
-
-Na raiz do projeto, execute:
+### 2. Iniciar os Microserviços e Infraestrutura
+Certifique-se de que o Docker esteja em execução e rode na raiz do projeto:
 
 ```bash
 docker compose up -d --build
 ```
 
-Esse comando realiza o build das imagens e inicia os seguintes serviços:
+Este comando efetuará o build e inicialização dos seguintes contêineres:
+- Instâncias do MariaDB
+- RabbitMQ
+- User Service
+- Machine Service
+- Occurrence Service
+- Notification Service
+- API Gateway
 
-- MariaDB;
-- Machine Service;
-- Occurrence Service;
-- User Service;
-- API Gateway.
+---
 
-Na primeira execução, o processo pode demorar mais devido ao download das imagens e dependências e à compilação dos projetos.
-
-### 3. Verificar os containers
-
-Para verificar se os serviços estão em execução:
-
+### 3. Verificar o Status dos Serviços
 ```bash
+# Verificar containers em execução
 docker compose ps
-```
 
-Para acompanhar os logs:
-
-```bash
+# Acompanhar os logs globais
 docker compose logs -f
+
+# Acompanhar logs de um serviço específico
+docker compose logs -f notification-service
 ```
 
-Para visualizar os logs de um serviço específico:
+---
 
+### 4. Endereços Úteis
+
+| Recurso | URL | Descrição / Credenciais |
+| :--- | :--- | :--- |
+| **API Gateway** | `http://localhost:8080` | Ponto de entrada das APIs |
+| **Documentação Swagger** | `http://localhost:8080/swagger-ui.html` | Swagger centralizado no Gateway |
+| **Painel do RabbitMQ** | `http://localhost:15672` | Usuário: `bluedev` \| Senha: `bluedev_pass` |
+| **Banco de Dados (MariaDB)**| `localhost:3307` | Usuário: `bluedev` \| Senha: `bluedev` |
+
+#### Principais Rotas da API:
+- **Usuários:** `http://localhost:8080/api/usuarios/**`
+- **Máquinas:** `http://localhost:8080/api/maquinas/**`
+- **Ocorrências:** `http://localhost:8080/api/ocorrencias/**`
+- **Stream Notificações:** `http://localhost:8080/api/notificacoes/stream`
+
+---
+
+## Testando as Notificações no Mobile
+
+1. **Iniciar a aplicação Flutter:**
+   ```bash
+   cd "Bluedev - Mobile"
+   flutter pub get
+   
+   # Para execução em Emulador Android:
+   flutter run
+   
+   # Para execução em Celular Físico (substitua o IP):
+   flutter run --dart-define=API_BASE_URL=http://IP_DO_COMPUTADOR:8080
+   ```
+2. Faça login no aplicativo Mobile com uma conta **Administradora (ADM)** e conceda as permissões de notificação do Android.
+3. Através do **Backoffice Web** (ou via requisição HTTP), registre uma nova ocorrência utilizando **outro usuário**.
+4. O dispositivo Mobile ADM receberá em tempo real a notificação do evento no Android.
+
+#### Teste de retenção de fila (RabbitMQ):
 ```bash
-docker compose logs -f machine-service
+# Simular Notification Service fora do ar
+docker compose stop notification-service
+
+# Registre uma ocorrência. Verifique no painel do RabbitMQ (http://localhost:15672) a mensagem aguardando na fila.
+
+# Reiniciar o serviço e consumir a fila
+docker compose start notification-service
 ```
 
-### 4. Acessar a API
+---
 
-O API Gateway centraliza o acesso aos microserviços.
+## Limitações Conhecidas
 
-Endereço-base:
+- **Notificações Mobile:** O recebimento em tempo real depende do aplicativo estar aberto ou recém-minimizado (segundo plano). Para recebimento com a aplicação totalmente fechada, será necessária integração com Push Notifications (ex: Firebase Cloud Messaging).
+- **Usuários Desconectados:** Se o usuário estiver desconectado durante o disparo, o aviso nativo do Android não será entregue posteriormente; no entanto, o ícone de notificação (*sino*) na tela inicial do app continuará listando os itens não lidos.
 
-```text
-http://localhost:8080
-```
+---
 
-Principais rotas:
-
-| Serviço | Endpoint |
-|---|---|
-| Usuários | `/api/usuarios/**` |
-| Máquinas | `/api/maquinas/**` |
-| Ocorrências | `/api/ocorrencias/**` |
-
-### 5. Acessar a documentação Swagger
-
-A documentação dos três microserviços está centralizada no Gateway.
-
-Acesse:
-
-```text
-http://localhost:8080/swagger-ui.html
-```
-
-A interface permite consultar os endpoints e executar requisições diretamente pela documentação.
-
-### 6. Acessar o banco de dados
-
-O MariaDB pode ser acessado por ferramentas como DBeaver.
-
-Configurações para conexão local:
-
-| Campo | Valor |
-|---|---|
-| Host | `localhost` |
-| Porta | `3307` |
-| Database | `bluedev` |
-| Usuário | `bluedev` |
-| Senha | `bluedev` |
-
-As tabelas são gerenciadas por migrations do Flyway.
-
-### 7. Parar os serviços
-
-Para parar e remover os containers:
-
-```bash
-docker compose down
-```
-
-Os dados do banco permanecem armazenados no volume Docker.
-
-**Atenção:** não utilize `docker compose down -v` se desejar preservar os dados, pois esse comando também remove os volumes.
-
-Para iniciar novamente:
-
-```bash
-docker compose up -d
-```
-
-## Equipe
+## Equipe do Projeto
 
 | Frente | Responsáveis | Status |
-|---|---|---|
-| Web | Caio Betegheli, Matheus Guedes | Em melhoramento |
-| Mobile | Davi Boneli, Melissa Vieira | Em desenvolvimento |
-| Backend / Microserviços | Matheus Guedes | Implementação e integração |
-
-## Público-alvo
-
-- **Funcionários:** registram ocorrências e comunicam problemas internos.
-- **Administradores e gestores:** acompanham, validam e gerenciam as ocorrências.
-- **Empresas:** utilizam a solução para organizar processos corretivos e preventivos.
-
-## Objetivos do Projeto
-
-- Melhorar a comunicação de problemas internos.
-- Aumentar a eficiência na resolução de ocorrências.
-- Garantir rastreabilidade das ações realizadas.
-- Facilitar o gerenciamento de máquinas e ocorrências.
-- Disponibilizar acesso por diferentes plataformas.
-- Evoluir a arquitetura do sistema para uma estrutura baseada em microserviços.
-
-## Status do Projeto
-
-**Em desenvolvimento.**
-
-- **Web:** aplicação desenvolvida, com melhorias contínuas.
-- **Mobile:** aplicação Flutter em desenvolvimento.
-- **Backend:** microserviços implementados com Java e Spring Boot.
-- **API Gateway:** implementado e integrado aos três microserviços.
-- **Banco de dados:** MariaDB integrado, com migrations gerenciadas pelo Flyway.
-- **Docker:** conteinerização e execução integrada dos serviços implementadas.
+| :--- | :--- | :--- |
+| **Web / Backoffice** | Caio Betegheli, Matheus Guedes | Implementado |
+| **Mobile** | Davi Boneli, Melissa Vieira | Implementado |
+| **Backend & Microserviços** | Matheus Guedes | Implementado |
